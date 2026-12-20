@@ -2,6 +2,7 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const User = require('../models/user');
 const Card = require('../models/card');
+const createHttpError = require('../utils/httpError');
 
 // Допоміжна функція для отримання статистики користувача
 const getUserStats = async (userId) => {
@@ -12,19 +13,26 @@ const getUserStats = async (userId) => {
   return { cardCount, favoritesCount };
 };
 
-const { JWT_SECRET, JWT_EXPIRES_IN = '24h' } = process.env;
 const ADMIN_EMAIL = 'bunbanto@gmail.com';
-const FIREBASE_API_KEY = process.env.NEXT_PUBLIC_FIREBASE_API_KEY;
+
+const getJwtConfig = () => {
+  const secret = process.env.JWT_SECRET;
+  if (!secret) {
+    throw createHttpError(500, 'JWT_SECRET is not configured');
+  }
+  return {
+    secret,
+    expiresIn: process.env.JWT_EXPIRES_IN || '24h',
+  };
+};
+
+const getFirebaseApiKey = () =>
+  process.env.FIREBASE_WEB_API_KEY || process.env.NEXT_PUBLIC_FIREBASE_API_KEY;
 
 const getUserRole = (user) =>
   user?.email?.trim().toLowerCase() === ADMIN_EMAIL || user?.role === 'admin'
     ? 'admin'
     : 'user';
-
-if (!JWT_SECRET) {
-  console.error('JWT_SECRET is not defined in environment variables');
-  process.exit(1);
-}
 
 const register = async (req, res) => {
   const { name, email, password } = req.body;
@@ -64,8 +72,9 @@ const login = async (req, res) => {
     return res.status(401).json({ message: 'Email or password is wrong' });
   }
 
-  const token = jwt.sign({ id: user._id }, JWT_SECRET, {
-    expiresIn: JWT_EXPIRES_IN,
+  const { secret, expiresIn } = getJwtConfig();
+  const token = jwt.sign({ id: user._id }, secret, {
+    expiresIn,
   });
   const stats = await getUserStats(user._id);
 
@@ -86,12 +95,13 @@ const login = async (req, res) => {
 };
 
 const googleAuth = async (req, res) => {
-  if (!FIREBASE_API_KEY) {
+  const firebaseApiKey = getFirebaseApiKey();
+  if (!firebaseApiKey) {
     return res.status(503).json({ message: 'Google authentication is not configured' });
   }
 
   const lookupResponse = await fetch(
-    `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(FIREBASE_API_KEY)}`,
+    `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(firebaseApiKey)}`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -131,7 +141,8 @@ const googleAuth = async (req, res) => {
     return res.status(409).json({ message: 'Email is linked to another Firebase account' });
   }
 
-  const token = jwt.sign({ id: user._id }, JWT_SECRET, { expiresIn: JWT_EXPIRES_IN });
+  const { secret, expiresIn } = getJwtConfig();
+  const token = jwt.sign({ id: user._id }, secret, { expiresIn });
   const stats = await getUserStats(user._id);
   res.json({
     token,

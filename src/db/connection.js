@@ -1,36 +1,91 @@
 const admin = require('firebase-admin');
 const { getFirestore } = require('firebase-admin/firestore');
 const fs = require('node:fs');
+const path = require('node:path');
 
 let db;
+let connectPromise;
+
+const resolveProjectId = (credential) =>
+  process.env.FIREBASE_PROJECT_ID ||
+  process.env.ADMIN_PROJECT_ID ||
+  process.env.GCLOUD_PROJECT ||
+  process.env.GOOGLE_CLOUD_PROJECT ||
+  process.env.GCP_PROJECT ||
+  process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID ||
+  credential?.projectId;
+
+const isFirebaseRuntime = () =>
+  Boolean(
+    process.env.K_SERVICE ||
+      process.env.FUNCTION_TARGET ||
+      process.env.FIREBASE_CONFIG ||
+      process.env.GOOGLE_APPLICATION_CREDENTIALS,
+  );
+
+const initFirebaseApp = () => {
+  if (admin.getApps().length > 0) {
+    return admin.getApp();
+  }
+
+  // Always prefer the Firestore Emulator when running in Firebase Local Emulator Suite.
+  if (process.env.FIRESTORE_EMULATOR_HOST) {
+    const projectId = resolveProjectId() || 'vine-cc3e9';
+    return admin.initializeApp({ projectId });
+  }
+
+  const credentialsJson = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
+  const credentialsPath =
+    process.env.FIREBASE_SERVICE_ACCOUNT_PATH ||
+    process.env.ADMIN_SERVICE_ACCOUNT_PATH;
+
+  if (credentialsJson) {
+    const parsed = JSON.parse(credentialsJson);
+    const credential = admin.cert(parsed);
+    return admin.initializeApp({
+      credential,
+      projectId: resolveProjectId(parsed),
+    });
+  }
+
+  if (credentialsPath && fs.existsSync(credentialsPath)) {
+    const serviceAccount = require(path.resolve(credentialsPath));
+    const credential = admin.cert(serviceAccount);
+    return admin.initializeApp({
+      credential,
+      projectId: resolveProjectId(serviceAccount),
+    });
+  }
+
+  if (isFirebaseRuntime()) {
+    const projectId = resolveProjectId();
+    return admin.initializeApp(projectId ? { projectId } : undefined);
+  }
+
+  throw new Error(
+    'Set ADMIN_SERVICE_ACCOUNT_PATH (or FIREBASE_SERVICE_ACCOUNT_PATH / FIREBASE_SERVICE_ACCOUNT_JSON) to connect to Firestore',
+  );
+};
 
 const connectDB = async () => {
   if (db) return db;
+  if (connectPromise) return connectPromise;
 
-  const credentialsPath = process.env.FIREBASE_SERVICE_ACCOUNT_PATH;
-  const credentialsJson = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
-  let credential;
+  connectPromise = (async () => {
+    const app = initFirebaseApp();
+    const databaseId = process.env.FIRESTORE_DATABASE_ID || '(default)';
+    const instance = getFirestore(app, databaseId);
+    console.log(`Firestore connection configured for database: ${databaseId}`);
+    db = instance;
+    return db;
+  })();
 
-  if (credentialsJson) {
-    credential = admin.cert(JSON.parse(credentialsJson));
-  } else if (credentialsPath && fs.existsSync(credentialsPath)) {
-    credential = admin.cert(require(require('node:path').resolve(credentialsPath)));
-  } else {
-    throw new Error(
-      'Set FIREBASE_SERVICE_ACCOUNT_PATH or FIREBASE_SERVICE_ACCOUNT_JSON to connect to Firestore',
-    );
+  try {
+    return await connectPromise;
+  } catch (error) {
+    connectPromise = null;
+    throw error;
   }
-
-  if (!admin.getApps().length) {
-    admin.initializeApp({
-      credential,
-      projectId: process.env.FIREBASE_PROJECT_ID || credential.projectId,
-    });
-  }
-  const databaseId = process.env.FIRESTORE_DATABASE_ID || '(default)';
-  db = getFirestore(admin.getApp(), databaseId);
-  console.log(`Firestore connection configured for database: ${databaseId}`);
-  return db;
 };
 
 const getDB = () => {

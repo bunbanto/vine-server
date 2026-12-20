@@ -1,0 +1,252 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { EventEmitter } = require('node:events');
+const { PassThrough } = require('node:stream');
+const { upload } = require('../src/middlewares/upload');
+
+const buildMultipartPayload = ({ boundary, fields = {}, file }) => {
+  const parts = [];
+  for (const [name, value] of Object.entries(fields)) {
+    parts.push(
+      Buffer.from(
+        `--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`,
+      ),
+    );
+  }
+  if (file) {
+    parts.push(
+      Buffer.from(
+        `--${boundary}\r\nContent-Disposition: form-data; name="${file.fieldName}"; filename="${file.filename}"\r\nContent-Type: ${file.mimeType}\r\n\r\n`,
+      ),
+    );
+    parts.push(file.buffer);
+    parts.push(Buffer.from('\r\n'));
+  }
+  parts.push(Buffer.from(`--${boundary}--\r\n`));
+  return Buffer.concat(parts);
+};
+
+test('Cloud Functions entrypoint exports api without requiring runtime secrets at import time', () => {
+  const previousKeys = {
+    JWT_SECRET: process.env.JWT_SECRET,
+    API_KEY: process.env.API_KEY,
+    API_SECRET: process.env.API_SECRET,
+    ADMIN_SERVICE_ACCOUNT_PATH: process.env.ADMIN_SERVICE_ACCOUNT_PATH,
+    FIREBASE_SERVICE_ACCOUNT_PATH: process.env.FIREBASE_SERVICE_ACCOUNT_PATH,
+  };
+
+  delete process.env.JWT_SECRET;
+  delete process.env.API_KEY;
+  delete process.env.API_SECRET;
+  delete process.env.ADMIN_SERVICE_ACCOUNT_PATH;
+  delete process.env.FIREBASE_SERVICE_ACCOUNT_PATH;
+  process.env.K_SERVICE = 'api';
+  delete process.env.FUNCTIONS_EMULATOR;
+
+  try {
+    delete require.cache[require.resolve('../src/functions')];
+    delete require.cache[require.resolve('../src/index')];
+    delete require.cache[require.resolve('../src/env')];
+    delete require.cache[require.resolve('../src/controllers/auth')];
+
+    const fnModule = require('../src/functions');
+    assert.equal(typeof fnModule.api, 'function');
+    assert.equal(fnModule.api.__endpoint.platform, 'gcfv2');
+    assert.deepEqual(fnModule.api.__endpoint.region, ['europe-west1']);
+  } finally {
+    delete process.env.K_SERVICE;
+    for (const [key, value] of Object.entries(previousKeys)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    delete require.cache[require.resolve('../src/functions')];
+    delete require.cache[require.resolve('../src/index')];
+    delete require.cache[require.resolve('../src/env')];
+    delete require.cache[require.resolve('../src/controllers/auth')];
+  }
+});
+
+test('upload.single parses live multipart stream and text fields', async () => {
+  const boundary = '----TestBoundaryStream123';
+  const payload = buildMultipartPayload({
+    boundary,
+    fields: { name: 'Barolo', price: '42' },
+    file: {
+      fieldName: 'img',
+      filename: 'bottle.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from('fake-png-bytes'),
+    },
+  });
+
+  const req = new PassThrough();
+  req.headers = {
+    'content-type': `multipart/form-data; boundary=${boundary}`,
+    'content-length': String(payload.length),
+  };
+  req.is = (type) => type === 'multipart/form-data';
+
+  const middlewareDone = new Promise((resolve, reject) => {
+    upload.single('img')(req, {}, (err) => (err ? reject(err) : resolve()));
+  });
+
+  req.end(payload);
+  await middlewareDone;
+
+  assert.deepEqual(req.body, { name: 'Barolo', price: '42' });
+  assert.equal(req.file.fieldname, 'img');
+  assert.equal(req.file.originalname, 'bottle.png');
+  assert.equal(req.file.mimetype, 'image/png');
+  assert.equal(req.file.buffer.toString('utf8'), 'fake-png-bytes');
+});
+
+test('upload.single parses Cloud Functions req.rawBody buffer', async () => {
+  const boundary = '----TestBoundaryRawBody456';
+  const rawBody = buildMultipartPayload({
+    boundary,
+    fields: { name: 'Chianti', country: 'Italy' },
+    file: {
+      fieldName: 'img',
+      filename: 'chianti.webp',
+      mimeType: 'image/webp',
+      buffer: Buffer.from('webp-image-data'),
+    },
+  });
+
+  const req = {
+    headers: {
+      'content-type': `multipart/form-data; boundary=${boundary}`,
+      'content-length': String(rawBody.length),
+    },
+    is: (type) => type === 'multipart/form-data',
+    rawBody,
+  };
+
+  await new Promise((resolve, reject) => {
+    upload.single('img')(req, {}, (err) => (err ? reject(err) : resolve()));
+  });
+
+  assert.deepEqual(req.body, { name: 'Chianti', country: 'Italy' });
+  assert.equal(req.file.originalname, 'chianti.webp');
+  assert.equal(req.file.mimetype, 'image/webp');
+  assert.equal(req.file.buffer.toString('utf8'), 'webp-image-data');
+});
+
+test('upload.single rejects unsupported mime type and oversized file', async () => {
+  const boundary = '----TestBoundaryInvalid789';
+  const badTypeRaw = buildMultipartPayload({
+    boundary,
+    fields: { name: 'Test' },
+    file: {
+      fieldName: 'img',
+      filename: 'doc.pdf',
+      mimeType: 'application/pdf',
+      buffer: Buffer.from('%PDF-1.4'),
+    },
+  });
+
+  const badTypeReq = {
+    headers: { 'content-type': `multipart/form-data; boundary=${boundary}` },
+    is: (type) => type === 'multipart/form-data',
+    rawBody: badTypeRaw,
+  };
+
+  await assert.rejects(
+    () =>
+      new Promise((resolve, reject) => {
+        upload.single('img')(badTypeReq, {}, (err) =>
+          err ? reject(err) : resolve(),
+        );
+      }),
+    (err) => err.status === 400 && /Only JPG, PNG, and WEBP/.test(err.message),
+  );
+
+  const oversizedRaw = buildMultipartPayload({
+    boundary,
+    fields: { name: 'Large' },
+    file: {
+      fieldName: 'img',
+      filename: 'huge.jpg',
+      mimeType: 'image/jpeg',
+      buffer: Buffer.alloc(5 * 1024 * 1024 + 10, 65),
+    },
+  });
+
+  const oversizedReq = {
+    headers: { 'content-type': `multipart/form-data; boundary=${boundary}` },
+    is: (type) => type === 'multipart/form-data',
+    rawBody: oversizedRaw,
+  };
+
+  await assert.rejects(
+    () =>
+      new Promise((resolve, reject) => {
+        upload.single('img')(oversizedReq, {}, (err) =>
+          err ? reject(err) : resolve(),
+        );
+      }),
+    (err) => err.status === 400 && /5MB/.test(err.message),
+  );
+});
+
+test('Express app configures trust proxy for rate limiter and handles pre-parsed rawBody JSON', async () => {
+  const prevEmulator = process.env.FIRESTORE_EMULATOR_HOST;
+  process.env.FIRESTORE_EMULATOR_HOST = '127.0.0.1:8080';
+  const app = require('../src/index');
+  assert.equal(app.get('trust proxy'), 1);
+
+  const req = new PassThrough();
+  req.method = 'POST';
+  req.url = '/auth/login';
+  req.originalUrl = '/auth/login';
+  req.headers = {
+    'content-type': 'application/json',
+    'x-forwarded-for': '203.0.113.10',
+  };
+  req.connection = { remoteAddress: '127.0.0.1' };
+  req.socket = req.connection;
+  req.rawBody = Buffer.from('{}');
+  req.body = {};
+
+  const res = new EventEmitter();
+  res.statusCode = 200;
+  res.headers = {};
+  res.locals = {};
+  res.setHeader = (k, v) => {
+    res.headers[k.toLowerCase()] = v;
+  };
+  res.getHeader = (k) => res.headers[k.toLowerCase()];
+  res.removeHeader = (k) => {
+    delete res.headers[k.toLowerCase()];
+  };
+  res.status = (code) => {
+    res.statusCode = code;
+    return res;
+  };
+
+  const bodyPromise = new Promise((resolve) => {
+    res.end = (chunk) => {
+      res.bodyText = chunk ? chunk.toString('utf8') : '';
+      res.emit('finish');
+      resolve();
+    };
+    res.json = (payload) => {
+      res.bodyText = JSON.stringify(payload);
+      res.emit('finish');
+      resolve();
+    };
+  });
+
+  try {
+    app(req, res);
+    await bodyPromise;
+
+    // Empty login payload passes rate-limit with X-Forwarded-For and hits Joi validation (400).
+    assert.equal(res.statusCode, 400);
+    const parsed = JSON.parse(res.bodyText);
+    assert.equal(parsed.message, 'Validation error');
+  } finally {
+    if (prevEmulator === undefined) delete process.env.FIRESTORE_EMULATOR_HOST;
+    else process.env.FIRESTORE_EMULATOR_HOST = prevEmulator;
+  }
+});

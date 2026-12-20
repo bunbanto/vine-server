@@ -1,4 +1,4 @@
-require('dotenv').config();
+require('../src/env')();
 const cloudinary = require('cloudinary').v2;
 
 const requiredEnv = ['CLOUD_NAME', 'API_KEY', 'API_SECRET'];

@@ -2,13 +2,20 @@
   "name": "vine-server",
   "version": "1.0.0",
   "description": "",
-  "main": "src/server.js",
+  "main": "src/functions.js",
+  "engines": {
+    "node": "24"
+  },
   "scripts": {
     "lint": "for f in $(find src -name '*.js'); do node --check \"$f\" || exit 1; done",
     "test": "node --test",
     "check:cloudinary": "node scripts/check-cloudinary.js",
     "dev": "nodemon src/server.js",
     "start": "node ./src/server.js",
+    "emulators": "npx -y firebase-tools@latest emulators:start",
+    "deploy": "npx -y firebase-tools@latest deploy",
+    "deploy:functions": "npx -y firebase-tools@latest deploy --only functions",
+    "deploy:hosting": "npx -y firebase-tools@latest deploy --only hosting",
     "docs:lint": "redocly lint docs/openapi.yaml",
     "docs:build": "redocly build-docs docs/openapi.yaml --output docs/index.html",
     "docs:preview": "redocly preview-docs docs/openapi.yaml --port 8081"
@@ -27,6 +34,7 @@
   "homepage": "https://github.com/bunbanto/vine-server#readme",
   "dependencies": {
     "bcryptjs": "^3.0.3",
+    "busboy": "^1.6.0",
     "cloudinary": "^2.9.0",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.5",
@@ -34,11 +42,11 @@
     "express": "^5.2.1",
     "express-rate-limit": "^8.2.1",
     "firebase-admin": "^14.5.0",
+    "firebase-functions": "^7.4.1",
     "helmet": "^8.1.0",
     "joi": "^18.0.2",
     "jsonwebtoken": "^9.0.3",
-    "morgan": "^1.10.0",
-    "multer": "^1.4.5-lts.1"
+    "morgan": "^1.10.0"
   },
   "devDependencies": {
     "@redocly/cli": "^2.18.1",

@@ -2,7 +2,6 @@ const Card = require('../models/card');
 const jwt = require('jsonwebtoken');
 const { WINE_SWEETNESS } = require('../constants/wine');
 
-const { JWT_SECRET } = process.env;
 const ADMIN_EMAIL = 'bunbanto@gmail.com';
 
 const roundToHalf = (value) => Math.round(Number(value) / 0.5) * 0.5;
@@ -52,12 +51,13 @@ const buildAdminEditEntry = (card, updateData, admin) => {
 };
 
 const getCurrentUserIdFromAuthHeader = (authHeader) => {
-  if (!authHeader || !authHeader.startsWith('Bearer ') || !JWT_SECRET) {
+  const jwtSecret = process.env.JWT_SECRET;
+  if (!authHeader || !authHeader.startsWith('Bearer ') || !jwtSecret) {
     return null;
   }
 
   try {
-    const decoded = jwt.verify(authHeader.split(' ')[1], JWT_SECRET);
+    const decoded = jwt.verify(authHeader.split(' ')[1], jwtSecret);
     return decoded._id || decoded.id || null;
   } catch (error) {
     return null;

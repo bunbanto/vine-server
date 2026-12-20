@@ -9,8 +9,8 @@ info:
     name: ISC
     url: https://opensource.org/license/isc-license-txt
 servers:
-  - url: https://wine-server-b5gr.onrender.com
-    description: Production API server
+  - url: https://vine-cc3e9-api.web.app
+    description: Production API server (Firebase)
 
 tags:
   - name: Auth
