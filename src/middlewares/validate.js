@@ -22,7 +22,21 @@ const validate = (schema, dataKey) => (req, res, next) => {
     );
   }
 
-  req[dataKey] = value;
+  if (dataKey === 'query') {
+    const descriptor = Object.getOwnPropertyDescriptor(req, 'query');
+    if (!descriptor || descriptor.configurable) {
+      Object.defineProperty(req, 'query', {
+        value,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
+    } else if (descriptor.writable) {
+      req.query = value;
+    }
+  } else {
+    req[dataKey] = value;
+  }
   next();
 };
 

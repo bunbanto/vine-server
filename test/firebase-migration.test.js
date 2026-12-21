@@ -379,3 +379,147 @@ test('country normalization and query variants unify uk, en, and it country name
   assert.equal(matches({ country: 'United States' }, { country: { $in: usVariants } }), true);
   assert.equal(matches({ country: 'United States of America' }, { country: { $in: usVariants } }), true);
 });
+
+test('GET /cards handles Joi-coerced frizzante, unfiltered, and localized country queries', async () => {
+  const http = require('node:http');
+  const connectionPath = require.resolve('../src/db/connection');
+  const originalConnectionModule = require.cache[connectionPath];
+  const modulesToClear = [
+    '../src/index',
+    '../src/routes/api/cards',
+    '../src/controllers/cards',
+    '../src/middlewares/validate',
+    '../src/models/card',
+    '../src/db/documentModel',
+  ];
+
+  const seededWines = [
+    {
+      _id: 'w1',
+      name: 'Bolla Prosecco',
+      type: 'wine',
+      color: 'bianco',
+      country: 'Італія',
+      frizzante: true,
+      unfiltered: false,
+      price: 14,
+      rating: 9,
+      favorites: [],
+      ratings: [],
+      comments: [],
+      adminEdits: [],
+    },
+    {
+      _id: 'w2',
+      name: 'Barolo',
+      type: 'wine',
+      color: 'rosso',
+      country: 'Italia',
+      frizzante: false,
+      unfiltered: false,
+      price: 40,
+      rating: 8.5,
+      favorites: [],
+      ratings: [],
+      comments: [],
+      adminEdits: [],
+    },
+    {
+      _id: 'b1',
+      name: 'Cloudy IPA',
+      type: 'beer',
+      color: 'light',
+      country: 'Ukraine',
+      frizzante: false,
+      unfiltered: true,
+      price: 5,
+      rating: 8,
+      favorites: [],
+      ratings: [],
+      comments: [],
+      adminEdits: [],
+    },
+  ];
+
+  const fakeDB = {
+    collection: (name) => ({
+      get: async () => ({
+        docs: (name === 'wines' ? seededWines : []).map((doc) => ({
+          id: doc._id,
+          data: () => doc,
+        })),
+      }),
+      doc: (docId) => ({
+        get: async () => {
+          const found = name === 'wines' ? seededWines.find((w) => w._id === docId) : null;
+          return { exists: Boolean(found), data: () => found };
+        },
+      }),
+    }),
+  };
+
+  require.cache[connectionPath] = {
+    id: connectionPath,
+    filename: connectionPath,
+    loaded: true,
+    exports: {
+      connectDB: async () => fakeDB,
+      getDB: () => fakeDB,
+    },
+  };
+  for (const mod of modulesToClear) {
+    delete require.cache[require.resolve(mod)];
+  }
+
+  const app = require('../src/index');
+  const server = app.listen(0);
+
+  const requestJson = (urlPath) =>
+    new Promise((resolve, reject) => {
+      const { port } = server.address();
+      http
+        .get(`http://127.0.0.1:${port}${urlPath}`, (res) => {
+          let body = '';
+          res.on('data', (chunk) => {
+            body += chunk;
+          });
+          res.on('end', () => {
+            resolve({ status: res.statusCode, data: JSON.parse(body) });
+          });
+        })
+        .on('error', reject);
+    });
+
+  try {
+    const frizzanteRes = await requestJson('/cards?frizzante=true');
+    assert.equal(frizzanteRes.status, 200);
+    assert.deepEqual(
+      frizzanteRes.data.results.map((c) => c._id),
+      ['w1'],
+    );
+
+    const unfilteredRes = await requestJson('/cards?unfiltered=true');
+    assert.equal(unfilteredRes.status, 200);
+    assert.deepEqual(
+      unfilteredRes.data.results.map((c) => c._id),
+      ['b1'],
+    );
+
+    const italyRes = await requestJson('/cards?country=Italy');
+    assert.equal(italyRes.status, 200);
+    assert.deepEqual(
+      italyRes.data.results.map((c) => c._id).sort(),
+      ['w1', 'w2'],
+    );
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    for (const mod of modulesToClear) {
+      delete require.cache[require.resolve(mod)];
+    }
+    if (originalConnectionModule) {
+      require.cache[connectionPath] = originalConnectionModule;
+    } else {
+      delete require.cache[connectionPath];
+    }
+  }
+});

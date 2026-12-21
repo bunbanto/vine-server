@@ -134,11 +134,11 @@ const getAll = async (req, res) => {
   }
 
   if (frizzante !== undefined) {
-    filter.frizzante = frizzante === 'true';
+    filter.frizzante = frizzante === true || frizzante === 'true';
   }
 
   if (unfiltered !== undefined) {
-    filter.unfiltered = unfiltered === 'true';
+    filter.unfiltered = unfiltered === true || unfiltered === 'true';
   }
 
   if (minPrice !== undefined || maxPrice !== undefined) {
