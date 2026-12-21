@@ -351,3 +351,31 @@ test('Card.create preserves description, img, frizzante, and unfiltered values o
     }
   }
 });
+
+test('country normalization and query variants unify uk, en, and it country names', () => {
+  const {
+    normalizeCountry,
+    getCountryQueryVariants,
+  } = require('../src/constants/countries');
+  const { matches } = require('../src/db/documentModel');
+
+  assert.equal(normalizeCountry('Італія'), 'Italy');
+  assert.equal(normalizeCountry('Italia'), 'Italy');
+  assert.equal(normalizeCountry('Italy'), 'Italy');
+  assert.equal(normalizeCountry('Шотландія'), 'Scotland');
+  assert.equal(normalizeCountry('Scozia'), 'Scotland');
+  assert.equal(normalizeCountry('США'), 'United States of America');
+  assert.equal(normalizeCountry('USA'), 'United States of America');
+  assert.equal(normalizeCountry('United States'), 'United States of America');
+
+  const italyVariants = getCountryQueryVariants('Italy');
+  assert.equal(matches({ country: 'Італія' }, { country: { $in: italyVariants } }), true);
+  assert.equal(matches({ country: 'Italia' }, { country: { $in: italyVariants } }), true);
+  assert.equal(matches({ country: 'Italy' }, { country: { $in: italyVariants } }), true);
+  assert.equal(matches({ country: 'France' }, { country: { $in: italyVariants } }), false);
+
+  const usVariants = getCountryQueryVariants('США');
+  assert.equal(matches({ country: 'USA' }, { country: { $in: usVariants } }), true);
+  assert.equal(matches({ country: 'United States' }, { country: { $in: usVariants } }), true);
+  assert.equal(matches({ country: 'United States of America' }, { country: { $in: usVariants } }), true);
+});

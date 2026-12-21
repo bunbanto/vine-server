@@ -1,6 +1,10 @@
 const Card = require('../models/card');
 const jwt = require('jsonwebtoken');
 const { WINE_SWEETNESS } = require('../constants/wine');
+const {
+  normalizeCountry,
+  getCountryQueryVariants,
+} = require('../constants/countries');
 
 const ADMIN_EMAIL = 'bunbanto@gmail.com';
 
@@ -114,7 +118,11 @@ const getAll = async (req, res) => {
   }
 
   if (country) {
-    filter.country = country;
+    const countryVariants = getCountryQueryVariants(country);
+    filter.country =
+      countryVariants.length > 1
+        ? { $in: countryVariants }
+        : countryVariants[0];
   }
 
   if (winery) {
@@ -236,7 +244,12 @@ const add = async (req, res) => {
     ? req.file.path
     : 'https://res.cloudinary.com/demo/image/upload/wines/default.jpg';
 
-  const result = await Card.create({ ...req.body, img, owner: req.user._id });
+  const createData = { ...req.body, img, owner: req.user._id };
+  if (createData.country) {
+    createData.country = normalizeCountry(createData.country);
+  }
+
+  const result = await Card.create(createData);
   res.status(201).json(result);
 };
 
@@ -279,6 +292,13 @@ const update = async (req, res) => {
   const card = await Card.findOne(getEditableCardFilter(id, req.user));
   if (!card) {
     return res.status(404).json({ message: 'Not found' });
+  }
+
+  if (
+    updateData.country &&
+    normalizeCountry(updateData.country) !== normalizeCountry(card.country || '')
+  ) {
+    updateData.country = normalizeCountry(updateData.country);
   }
 
   const adminEdit = isAdmin(req.user)
