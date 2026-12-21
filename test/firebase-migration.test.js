@@ -271,3 +271,83 @@ test('connectDB reports missing service account file clearly outside Firebase ru
   assert.equal(result.status, 1);
   assert.match(result.stderr, /Service account file not found/);
 });
+
+test('Card.create preserves description, img, frizzante, and unfiltered values over defaults', async () => {
+  const connectionPath = require.resolve('../src/db/connection');
+  const documentModelPath = require.resolve('../src/db/documentModel');
+  const originalConnectionModule = require.cache[connectionPath];
+  const savedDocs = new Map();
+
+  require.cache[connectionPath] = {
+    id: connectionPath,
+    filename: connectionPath,
+    loaded: true,
+    exports: {
+      getDB: () => ({
+        collection: (name) => ({
+          doc: (docId) => ({
+            set: async (payload) => {
+              savedDocs.set(`${name}/${docId}`, payload);
+            },
+          }),
+        }),
+      }),
+    },
+  };
+  delete require.cache[documentModelPath];
+
+  try {
+    const { createModel } = require('../src/db/documentModel');
+    const Card = createModel('wines');
+
+    const created = await Card.create({
+      name: 'Bolla Prosecco',
+      type: 'wine',
+      color: 'bianco',
+      alcohol: 11,
+      winery: 'Bolla',
+      country: 'Italy',
+      region: 'Veneto',
+      price: 14.5,
+      frizzante: true,
+      unfiltered: false,
+      description: 'Crisp and fruity sparkling wine.',
+      img: 'https://res.cloudinary.com/demo/image/upload/wines/bolla.png',
+    });
+
+    assert.equal(created.description, 'Crisp and fruity sparkling wine.');
+    assert.equal(
+      created.img,
+      'https://res.cloudinary.com/demo/image/upload/wines/bolla.png',
+    );
+    assert.equal(created.frizzante, true);
+    assert.equal(created.unfiltered, false);
+
+    const persisted = savedDocs.get(`wines/${created._id}`);
+    assert.equal(persisted.description, 'Crisp and fruity sparkling wine.');
+    assert.equal(
+      persisted.img,
+      'https://res.cloudinary.com/demo/image/upload/wines/bolla.png',
+    );
+    assert.equal(persisted.frizzante, true);
+
+    const withDefaults = await Card.create({
+      name: 'Minimal Wine',
+      description: undefined,
+    });
+    assert.equal(withDefaults.description, '');
+    assert.equal(
+      withDefaults.img,
+      'https://res.cloudinary.com/demo/image/upload/wines/default.jpg',
+    );
+    assert.equal(withDefaults.frizzante, false);
+    assert.equal(withDefaults.unfiltered, false);
+  } finally {
+    delete require.cache[documentModelPath];
+    if (originalConnectionModule) {
+      require.cache[connectionPath] = originalConnectionModule;
+    } else {
+      delete require.cache[connectionPath];
+    }
+  }
+});

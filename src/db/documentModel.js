@@ -108,13 +108,32 @@ const createModel = (collection) => {
     findOne(filter = {}) { return new Query(model, filter, true); },
     findById(docId) { return new Query(model, { _id: String(docId) }, true); },
     async create(data) {
-      const values = plain(data);
-      if (collection === 'wines') Object.assign(values, {
-        ratings: [], comments: [], favorites: [], adminEdits: [], rating: 0,
-        frizzante: false, unfiltered: false, description: '',
-        img: 'https://res.cloudinary.com/demo/image/upload/wines/default.jpg',
-      }, values);
-      for (const item of [...values.ratings, ...values.comments, ...values.adminEdits]) item._id ||= id();
+      const rawValues = plain(data) || {};
+      const definedValues = Object.fromEntries(
+        Object.entries(rawValues).filter(([, value]) => value !== undefined),
+      );
+      const values =
+        collection === 'wines'
+          ? {
+              ratings: [],
+              comments: [],
+              favorites: [],
+              adminEdits: [],
+              rating: 0,
+              frizzante: false,
+              unfiltered: false,
+              description: '',
+              img: 'https://res.cloudinary.com/demo/image/upload/wines/default.jpg',
+              ...definedValues,
+            }
+          : definedValues;
+      for (const item of [
+        ...(values.ratings || []),
+        ...(values.comments || []),
+        ...(values.adminEdits || []),
+      ]) {
+        item._id ||= id();
+      }
       const doc = new Document(model, { ...values, _id: id() }, true);
       return doc.save();
     },
