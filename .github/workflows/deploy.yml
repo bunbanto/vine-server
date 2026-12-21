@@ -38,16 +38,15 @@ jobs:
       - name: Prepare Firebase credentials and env
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
-          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
           FIREBASE_ENV: ${{ secrets.FIREBASE_ENV }}
         run: |
-          if [ -n "$FIREBASE_SERVICE_ACCOUNT" ]; then
-            printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "${{ runner.temp }}/firebase-sa.json"
-            echo "GOOGLE_APPLICATION_CREDENTIALS=${{ runner.temp }}/firebase-sa.json" >> "$GITHUB_ENV"
-          elif [ -z "$FIREBASE_TOKEN" ]; then
-            echo "::error::Missing FIREBASE_SERVICE_ACCOUNT (recommended) or FIREBASE_TOKEN secret."
+          if [ -z "$FIREBASE_SERVICE_ACCOUNT" ]; then
+            echo "::error::Missing FIREBASE_SERVICE_ACCOUNT secret."
             exit 1
           fi
+
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "${{ runner.temp }}/firebase-sa.json"
+          echo "GOOGLE_APPLICATION_CREDENTIALS=${{ runner.temp }}/firebase-sa.json" >> "$GITHUB_ENV"
 
           if [ -n "$FIREBASE_ENV" ]; then
             printf '%s\n' "$FIREBASE_ENV" > .env
@@ -57,13 +56,7 @@ jobs:
           fi
 
       - name: Deploy to Firebase
-        env:
-          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
-        run: |
-          if [ -z "$FIREBASE_TOKEN" ]; then
-            unset FIREBASE_TOKEN
-          fi
-          npx -y firebase-tools@latest deploy --non-interactive
+        run: npx -y firebase-tools@latest deploy --non-interactive
 
       - name: Clean up temporary files
         if: always()
