@@ -1,0 +1,70 @@
+name: Deploy to Firebase
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: firebase-deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint and test
+        run: |
+          npm run lint
+          npm test
+
+      - name: Prepare Firebase credentials and env
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
+          FIREBASE_ENV: ${{ secrets.FIREBASE_ENV }}
+        run: |
+          if [ -n "$FIREBASE_SERVICE_ACCOUNT" ]; then
+            printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "${{ runner.temp }}/firebase-sa.json"
+            echo "GOOGLE_APPLICATION_CREDENTIALS=${{ runner.temp }}/firebase-sa.json" >> "$GITHUB_ENV"
+          elif [ -z "$FIREBASE_TOKEN" ]; then
+            echo "::error::Missing FIREBASE_SERVICE_ACCOUNT (recommended) or FIREBASE_TOKEN secret."
+            exit 1
+          fi
+
+          if [ -n "$FIREBASE_ENV" ]; then
+            printf '%s\n' "$FIREBASE_ENV" > .env
+          elif [ ! -f .env ] && [ ! -f .env.vine-cc3e9 ]; then
+            echo "::error::Missing FIREBASE_ENV secret (copy your .env contents so Cloud Functions env vars are not cleared)."
+            exit 1
+          fi
+
+      - name: Deploy to Firebase
+        env:
+          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
+        run: |
+          if [ -z "$FIREBASE_TOKEN" ]; then
+            unset FIREBASE_TOKEN
+          fi
+          npx -y firebase-tools@latest deploy --non-interactive
+
+      - name: Clean up temporary files
+        if: always()
+        run: rm -f "${{ runner.temp }}/firebase-sa.json" .env
