@@ -48,13 +48,22 @@ const initFirebaseApp = () => {
     });
   }
 
-  if (credentialsPath && fs.existsSync(credentialsPath)) {
-    const serviceAccount = require(path.resolve(credentialsPath));
-    const credential = admin.cert(serviceAccount);
-    return admin.initializeApp({
-      credential,
-      projectId: resolveProjectId(serviceAccount),
-    });
+  if (credentialsPath) {
+    const resolvedPath = path.resolve(credentialsPath);
+    if (fs.existsSync(resolvedPath)) {
+      const serviceAccount = require(resolvedPath);
+      const credential = admin.cert(serviceAccount);
+      return admin.initializeApp({
+        credential,
+        projectId: resolveProjectId(serviceAccount),
+      });
+    }
+
+    if (!isFirebaseRuntime()) {
+      throw new Error(
+        `Service account file not found at "${resolvedPath}". Update ADMIN_SERVICE_ACCOUNT_PATH in .env.local or generate a new key in Firebase Console.`,
+      );
+    }
   }
 
   if (isFirebaseRuntime()) {

@@ -241,12 +241,33 @@ test('Express app configures trust proxy for rate limiter and handles pre-parsed
     app(req, res);
     await bodyPromise;
 
-    // Empty login payload passes rate-limit with X-Forwarded-For and hits Joi validation (400).
     assert.equal(res.statusCode, 400);
-    const parsed = JSON.parse(res.bodyText);
-    assert.equal(parsed.message, 'Validation error');
+  const parsed = JSON.parse(res.bodyText);
+  assert.equal(parsed.message, 'Validation error');
   } finally {
     if (prevEmulator === undefined) delete process.env.FIRESTORE_EMULATOR_HOST;
     else process.env.FIRESTORE_EMULATOR_HOST = prevEmulator;
   }
+});
+
+test('connectDB reports missing service account file clearly outside Firebase runtime', () => {
+  const { spawnSync } = require('node:child_process');
+  const result = spawnSync(
+    process.execPath,
+    [
+      '-e',
+      "const { connectDB } = require('./src/db/connection'); connectDB().catch((err) => { console.error(err.message); process.exit(1); });",
+    ],
+    {
+      cwd: require('node:path').resolve(__dirname, '..'),
+      env: {
+        PATH: process.env.PATH,
+        ADMIN_SERVICE_ACCOUNT_PATH: '/nonexistent/path/service-account.json',
+      },
+      encoding: 'utf8',
+    },
+  );
+
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Service account file not found/);
 });

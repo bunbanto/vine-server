@@ -12,7 +12,7 @@
     "check:cloudinary": "node scripts/check-cloudinary.js",
     "dev": "nodemon src/server.js",
     "start": "node ./src/server.js",
-    "emulators": "npx -y firebase-tools@latest emulators:start",
+    "emulators": "npx -y firebase-tools@latest emulators:start --only functions,hosting",
     "deploy": "npx -y firebase-tools@latest deploy",
     "deploy:functions": "npx -y firebase-tools@latest deploy --only functions",
     "deploy:hosting": "npx -y firebase-tools@latest deploy --only hosting",
