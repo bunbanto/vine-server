@@ -15,11 +15,23 @@ const authenticate = async (req, res, next) => {
   }
 
   try {
-    const { id } = jwt.verify(token, jwtSecret);
-    const user = await User.findById(id);
+    const decoded = jwt.verify(token, jwtSecret);
+    const user = await User.findById(decoded.id);
     if (!user) {
       return res.status(401).json({ message: 'User not found' });
     }
+
+    if (user.passwordUpdatedAt && typeof decoded.iat === 'number') {
+      const changedAtSec = Math.floor(
+        new Date(user.passwordUpdatedAt).getTime() / 1000,
+      );
+      if (Number.isFinite(changedAtSec) && decoded.iat < changedAtSec) {
+        return res
+          .status(401)
+          .json({ message: 'Token invalidated after password change' });
+      }
+    }
+
     req.user = user;
     next();
   } catch (error) {

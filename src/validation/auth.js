@@ -1,5 +1,7 @@
 const { Joi } = require('./common');
 
+const SUPPORTED_LANGS = ['uk', 'en', 'it'];
+
 const registerSchema = Joi.object({
   name: Joi.string().trim().min(2).max(100).required(),
   email: Joi.string().trim().email().lowercase().required(),
@@ -13,6 +15,33 @@ const loginSchema = Joi.object({
 
 const googleAuthSchema = Joi.object({
   idToken: Joi.string().required(),
+});
+
+const forgotPasswordSchema = Joi.object({
+  email: Joi.string().trim().email().lowercase().required(),
+  lang: Joi.string()
+    .valid(...SUPPORTED_LANGS)
+    .default('en'),
+});
+
+const verifyResetTokenQuerySchema = Joi.object({
+  token: Joi.string().trim().hex().length(64).required(),
+});
+
+const resetPasswordSchema = Joi.object({
+  token: Joi.string().trim().hex().length(64).required(),
+  password: Joi.string().min(6).max(128).required(),
+  lang: Joi.string()
+    .valid(...SUPPORTED_LANGS)
+    .default('en'),
+});
+
+const changePasswordSchema = Joi.object({
+  currentPassword: Joi.string().max(128).allow('').optional(),
+  newPassword: Joi.string().min(6).max(128).required(),
+  lang: Joi.string()
+    .valid(...SUPPORTED_LANGS)
+    .default('en'),
 });
 
 const updateProfileSchema = Joi.object({
@@ -41,5 +70,9 @@ module.exports = {
   registerSchema,
   loginSchema,
   googleAuthSchema,
+  forgotPasswordSchema,
+  verifyResetTokenQuerySchema,
+  resetPasswordSchema,
+  changePasswordSchema,
   updateProfileSchema,
 };

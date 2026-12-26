@@ -90,6 +90,9 @@ components:
         avatar:
           type: string
           example: https://res.cloudinary.com/demo/image/upload/avatars/user.webp
+        hasPassword:
+          type: boolean
+          example: true
         createdAt:
           type: string
           format: date-time
@@ -192,6 +195,89 @@ components:
           type: string
           description: HTTPS image URL, JPEG/PNG/WEBP base64 data URL, or empty string to remove avatar.
           example: https://res.cloudinary.com/demo/image/upload/avatars/user.webp
+
+    MessageResponse:
+      type: object
+      properties:
+        message:
+          type: string
+      required:
+        - message
+
+    ForgotPasswordRequest:
+      type: object
+      required: [email]
+      properties:
+        email:
+          type: string
+          format: email
+          example: user@example.com
+        lang:
+          type: string
+          enum: [uk, en, it]
+          default: en
+          example: uk
+
+    VerifyResetTokenResponse:
+      type: object
+      properties:
+        valid:
+          type: boolean
+          example: true
+      required:
+        - valid
+
+    ResetPasswordRequest:
+      type: object
+      required: [token, password]
+      properties:
+        token:
+          type: string
+          minLength: 64
+          maxLength: 64
+        password:
+          type: string
+          minLength: 6
+          maxLength: 128
+          example: newSecret123
+        lang:
+          type: string
+          enum: [uk, en, it]
+          default: en
+
+    ChangePasswordRequest:
+      type: object
+      required: [newPassword]
+      properties:
+        currentPassword:
+          type: string
+          maxLength: 128
+          description: Required if the account already has a password.
+          example: secret123
+        newPassword:
+          type: string
+          minLength: 6
+          maxLength: 128
+          example: newSecret123
+        lang:
+          type: string
+          enum: [uk, en, it]
+          default: en
+
+    ChangePasswordResponse:
+      type: object
+      properties:
+        message:
+          type: string
+        token:
+          type: string
+          example: jwt.token.here
+        user:
+          $ref: '#/components/schemas/UserPublic'
+      required:
+        - message
+        - token
+        - user
 
     Owner:
       type: object
@@ -674,6 +760,131 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '409':
           description: Email already in use
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /auth/forgot-password:
+    post:
+      tags: [Auth]
+      summary: Request password reset email via Resend
+      operationId: forgotPassword
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ForgotPasswordRequest'
+      responses:
+        '200':
+          description: Reset request processed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+        '400':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '502':
+          description: Email provider error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Email service is not configured
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /auth/reset-password/verify:
+    get:
+      tags: [Auth]
+      summary: Verify password reset token validity
+      operationId: verifyResetPasswordToken
+      security: []
+      parameters:
+        - name: token
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 64
+            maxLength: 64
+      responses:
+        '200':
+          description: Reset token is valid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VerifyResetTokenResponse'
+        '400':
+          description: Invalid or expired reset token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /auth/reset-password:
+    post:
+      tags: [Auth]
+      summary: Reset password using emailed token
+      operationId: resetPassword
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResetPasswordRequest'
+      responses:
+        '200':
+          description: Password reset successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+        '400':
+          description: Invalid or expired reset token or validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /auth/password:
+    put:
+      tags: [Auth]
+      summary: Change or set password for authenticated user
+      operationId: changePassword
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangePasswordRequest'
+      responses:
+        '200':
+          description: Password updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChangePasswordResponse'
+        '400':
+          description: Incorrect current password or validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
           content:
             application/json:
               schema:

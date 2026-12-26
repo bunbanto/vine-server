@@ -9,6 +9,7 @@ require('./env')();
 
 const { connectDB } = require('./db/connection');
 const createHttpError = require('./utils/httpError');
+const { getClientIp } = require('./utils/clientIp');
 const authRouter = require('./routes/api/auth');
 const cardsRouter = require('./routes/api/cards');
 const favoritesRouter = require('./routes/api/favorites');
@@ -22,24 +23,6 @@ const formatsLogger = app.get('env') === 'development' ? 'dev' : 'short';
 
 // Security middleware
 app.use(helmet());
-
-const getClientIp = (req) => {
-  const forwardedFor = req.headers['x-forwarded-for'];
-  const firstForwarded =
-    typeof forwardedFor === 'string'
-      ? forwardedFor.split(',')[0].trim()
-      : Array.isArray(forwardedFor)
-        ? forwardedFor[0]
-        : '';
-
-  return (
-    req.ip ||
-    req.headers['fastly-client-ip'] ||
-    firstForwarded ||
-    req.socket?.remoteAddress ||
-    'unknown'
-  );
-};
 
 // Rate limiting
 const limiter = rateLimit({
