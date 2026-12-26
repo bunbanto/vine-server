@@ -74,6 +74,8 @@ const cardsQuerySchema = Joi.object({
   sortField: Joi.string().valid(...sortableFields),
   sortDirection: Joi.string().valid('asc', 'desc'),
   search: Joi.string().trim().max(120),
+  mine: Joi.boolean(),
+  ownerId: objectId,
 }).custom((value, helper) => {
   if (
     value.minPrice !== undefined &&
@@ -100,12 +102,17 @@ const cardCommentBodySchema = Joi.object({
   text: Joi.string().trim().min(1).max(1000).required(),
 });
 
+const randomCardQuerySchema = cardsQuerySchema.keys({
+  excludeId: objectId,
+});
+
 module.exports = {
   createCardBodySchema,
   updateCardBodySchema,
   cardIdParamsSchema,
   cardCommentParamsSchema,
   cardsQuerySchema,
+  randomCardQuerySchema,
   commentsQuerySchema,
   cardRatingBodySchema,
   cardCommentBodySchema,

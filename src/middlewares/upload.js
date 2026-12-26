@@ -5,6 +5,11 @@ const createHttpError = require('../utils/httpError');
 const MAX_FILE_SIZE = 5 * 1024 * 1024;
 const allowedMimeTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
+const isCloudinaryConfigured = () =>
+  Boolean(
+    process.env.CLOUD_NAME && process.env.API_KEY && process.env.API_SECRET,
+  );
+
 const configureCloudinary = () => {
   const cloud_name = process.env.CLOUD_NAME;
   const api_key = process.env.API_KEY;
@@ -153,7 +158,27 @@ const upload = {
   single: singleFileMiddleware,
 };
 
-const uploadToCloudinary = async (req, res, next) => {
+const uploadDataUriToCloudinary = async (
+  dataUri,
+  folder = 'avatars',
+) => {
+  configureCloudinary();
+  try {
+    const result = await cloudinary.uploader.upload(dataUri, {
+      folder,
+      resource_type: 'image',
+      transformation: [{ width: 512, height: 512, crop: 'limit' }],
+    });
+    return result.secure_url;
+  } catch (error) {
+    if (error.status) {
+      throw error;
+    }
+    throw createHttpError(502, 'Failed to upload image');
+  }
+};
+
+const uploadToCloudinaryFolder = (folder = 'wines') => async (req, res, next) => {
   if (!req.file) {
     next();
     return;
@@ -164,7 +189,7 @@ const uploadToCloudinary = async (req, res, next) => {
     const result = await new Promise((resolve, reject) => {
       const stream = cloudinary.uploader.upload_stream(
         {
-          folder: 'wines',
+          folder,
           resource_type: 'image',
         },
         (error, response) => {
@@ -191,7 +216,12 @@ const uploadToCloudinary = async (req, res, next) => {
   }
 };
 
+const uploadToCloudinary = uploadToCloudinaryFolder('wines');
+
 module.exports = {
   upload,
   uploadToCloudinary,
+  uploadToCloudinaryFolder,
+  uploadDataUriToCloudinary,
+  isCloudinaryConfigured,
 };

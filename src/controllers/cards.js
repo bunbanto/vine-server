@@ -70,11 +70,21 @@ const getCurrentUserIdFromAuthHeader = (authHeader) => {
 
 const legacyWineTypeFilter = { type: { $in: ['wine', ...WINE_SWEETNESS] } };
 
-// Отримати всі картки з пагінацією, фільтрацією та сортуванням
-const getAll = async (req, res) => {
+const serializeCardForUser = (card, currentUserId) => {
+  const cardObj = card.toObject();
+  cardObj.rating = roundToHalf(cardObj.rating);
+  if (currentUserId && Array.isArray(card.favorites)) {
+    cardObj.isFavorite = card.favorites.some(
+      (fav) => fav.toString() === currentUserId.toString(),
+    );
+  } else {
+    cardObj.isFavorite = false;
+  }
+  return cardObj;
+};
+
+const buildCardsFilter = (query, currentUserId) => {
   const {
-    page = 1,
-    limit = 10,
     color,
     type,
     country,
@@ -86,21 +96,18 @@ const getAll = async (req, res) => {
     frizzante,
     unfiltered,
     sweetness,
-    sortBy = 'createdAt',
-    sortOrder = 'desc',
-    sortField,
-    sortDirection,
     search,
-  } = req.query;
+    mine,
+    ownerId,
+  } = query;
 
-  const skip = (Number(page) - 1) * Number(limit);
-
-  // Визначаємо поле сортування: нові параметри sortField/sortDirection або старі sortBy/sortOrder
-  const effectiveSortBy = sortField || sortBy;
-  const effectiveSortOrder = sortDirection || sortOrder;
-
-  // Будуємо об'єкт фільтрації
   const filter = {};
+
+  if (mine === true || mine === 'true') {
+    filter.owner = currentUserId;
+  } else if (ownerId) {
+    filter.owner = ownerId;
+  }
 
   if (color) {
     filter.color = color;
@@ -162,6 +169,34 @@ const getAll = async (req, res) => {
     ];
   }
 
+  return filter;
+};
+
+// Отримати всі картки з пагінацією, фільтрацією та сортуванням
+const getAll = async (req, res) => {
+  const {
+    page = 1,
+    limit = 10,
+    sortBy = 'createdAt',
+    sortOrder = 'desc',
+    sortField,
+    sortDirection,
+    mine,
+  } = req.query;
+
+  const currentUserId = getCurrentUserIdFromAuthHeader(req.headers.authorization);
+  if ((mine === true || mine === 'true') && !currentUserId) {
+    return res.status(401).json({ message: 'Not authorized' });
+  }
+
+  const skip = (Number(page) - 1) * Number(limit);
+
+  // Визначаємо поле сортування: нові параметри sortField/sortDirection або старі sortBy/sortOrder
+  const effectiveSortBy = sortField || sortBy;
+  const effectiveSortOrder = sortDirection || sortOrder;
+
+  const filter = buildCardsFilter(req.query, currentUserId);
+
   // Сортування
   const sortOptions = {};
   const validSortFields = ['price', 'rating', 'anno', 'name', 'createdAt'];
@@ -180,22 +215,9 @@ const getAll = async (req, res) => {
     Card.countDocuments(filter),
   ]);
 
-  // Отримуємо ID поточного користувача з токена (якщо є)
-  const currentUserId = getCurrentUserIdFromAuthHeader(req.headers.authorization);
-
-  // Додаємо поле isFavorite до кожної картки
-  const resultsWithFavorite = result.map((card) => {
-    const cardObj = card.toObject();
-    cardObj.rating = roundToHalf(cardObj.rating);
-    if (currentUserId) {
-      cardObj.isFavorite = card.favorites.some(
-        (fav) => fav.toString() === currentUserId.toString(),
-      );
-    } else {
-      cardObj.isFavorite = false;
-    }
-    return cardObj;
-  });
+  const resultsWithFavorite = result.map((card) =>
+    serializeCardForUser(card, currentUserId),
+  );
 
   const totalPages = Math.ceil(total / Number(limit));
 
@@ -210,6 +232,33 @@ const getAll = async (req, res) => {
   });
 };
 
+// Отримати випадкову картку з каталогу (з урахуванням фільтрів)
+const getRandom = async (req, res) => {
+  const currentUserId = getCurrentUserIdFromAuthHeader(req.headers.authorization);
+  const { mine, excludeId } = req.query;
+
+  if ((mine === true || mine === 'true') && !currentUserId) {
+    return res.status(401).json({ message: 'Not authorized' });
+  }
+
+  const filter = buildCardsFilter(req.query, currentUserId);
+  const matchesList = await Card.find(filter)
+    .populate('owner', 'name email')
+    .populate('ratings.userId', 'name');
+
+  if (matchesList.length === 0) {
+    return res.status(404).json({ message: 'No matching cards found' });
+  }
+
+  const pool =
+    excludeId && matchesList.length > 1
+      ? matchesList.filter((card) => String(card._id) !== String(excludeId))
+      : matchesList;
+
+  const picked = pool[Math.floor(Math.random() * pool.length)] || matchesList[0];
+  res.json(serializeCardForUser(picked, currentUserId));
+};
+
 // Отримати одну картку
 const getById = async (req, res) => {
   const { id } = req.params;
@@ -221,21 +270,8 @@ const getById = async (req, res) => {
     return res.status(404).json({ message: 'Not found' });
   }
 
-  // Отримуємо ID поточного користувача з токена (якщо є)
   const currentUserId = getCurrentUserIdFromAuthHeader(req.headers.authorization);
-
-  // Додаємо поле isFavorite
-  const cardObj = result.toObject();
-  cardObj.rating = roundToHalf(cardObj.rating);
-  if (currentUserId) {
-    cardObj.isFavorite = result.favorites.some(
-      (fav) => fav.toString() === currentUserId.toString(),
-    );
-  } else {
-    cardObj.isFavorite = false;
-  }
-
-  res.json(cardObj);
+  res.json(serializeCardForUser(result, currentUserId));
 };
 
 // Додати картку
@@ -480,6 +516,7 @@ const deleteComment = async (req, res) => {
 
 module.exports = {
   getAll,
+  getRandom,
   getById,
   add,
   remove,

@@ -13,6 +13,7 @@ const {
   cardIdParamsSchema,
   cardCommentParamsSchema,
   cardsQuerySchema,
+  randomCardQuerySchema,
   commentsQuerySchema,
   cardRatingBodySchema,
   cardCommentBodySchema,
@@ -31,6 +32,7 @@ const ctrlWrapper = (ctrl) => {
 };
 
 router.get('/', validateQuery(cardsQuerySchema), ctrlWrapper(ctrl.getAll));
+router.get('/random', validateQuery(randomCardQuerySchema), ctrlWrapper(ctrl.getRandom));
 router.get('/:id', validateParams(cardIdParamsSchema), ctrlWrapper(ctrl.getById));
 
 // Захищені роути (потрібен токен)

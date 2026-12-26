@@ -3,6 +3,10 @@ const jwt = require('jsonwebtoken');
 const User = require('../models/user');
 const Card = require('../models/card');
 const createHttpError = require('../utils/httpError');
+const {
+  isCloudinaryConfigured,
+  uploadDataUriToCloudinary,
+} = require('../middlewares/upload');
 
 // Допоміжна функція для отримання статистики користувача
 const getUserStats = async (userId) => {
@@ -14,6 +18,15 @@ const getUserStats = async (userId) => {
 };
 
 const ADMIN_EMAIL = 'bunbanto@gmail.com';
+
+const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+const findUserByEmailCaseInsensitive = (email) => {
+  const normalized = email.trim().toLowerCase();
+  return User.findOne({
+    email: { $regex: `^${escapeRegExp(normalized)}$`, $options: 'i' },
+  });
+};
 
 const getJwtConfig = () => {
   const secret = process.env.JWT_SECRET;
@@ -34,32 +47,45 @@ const getUserRole = (user) =>
     ? 'admin'
     : 'user';
 
+const buildPublicUser = (user, stats = { cardCount: 0, favoritesCount: 0 }) => ({
+  _id: user._id,
+  id: user._id ? user._id.toString() : undefined,
+  name: user.name || '',
+  username: user.username || user.name || '',
+  email: user.email,
+  role: getUserRole(user),
+  bio: user.bio || '',
+  avatar: user.avatar || '',
+  createdAt: user.createdAt,
+  cardCount: stats.cardCount,
+  favoritesCount: stats.favoritesCount,
+});
+
 const register = async (req, res) => {
   const { name, email, password } = req.body;
-  const user = await User.findOne({ email });
+  const normalizedEmail = email.trim().toLowerCase();
+  const user = await findUserByEmailCaseInsensitive(normalizedEmail);
 
   if (user) {
     return res.status(409).json({ message: 'Email in use' });
   }
 
   const hashPassword = await bcrypt.hash(password, 10);
-  const newUser = await User.create({ name, email, password: hashPassword });
+  const newUser = await User.create({
+    name,
+    username: name,
+    email: normalizedEmail,
+    password: hashPassword,
+  });
 
   res.status(201).json({
-    user: {
-      name: newUser.name,
-      email: newUser.email,
-      role: getUserRole(newUser),
-      createdAt: newUser.createdAt,
-      cardCount: 0,
-      favoritesCount: 0,
-    },
+    user: buildPublicUser(newUser, { cardCount: 0, favoritesCount: 0 }),
   });
 };
 
 const login = async (req, res) => {
   const { email, password } = req.body;
-  const user = await User.findOne({ email });
+  const user = await findUserByEmailCaseInsensitive(email);
 
   if (!user) {
     return res.status(401).json({ message: 'Email or password is wrong' });
@@ -80,17 +106,7 @@ const login = async (req, res) => {
 
   res.json({
     token,
-    user: {
-      _id: user._id,
-      id: user._id.toString(),
-      name: user.name || '',
-      username: user.name || '',
-      email: user.email,
-      role: getUserRole(user),
-      createdAt: user.createdAt,
-      cardCount: stats.cardCount,
-      favoritesCount: stats.favoritesCount,
-    },
+    user: buildPublicUser(user, stats),
   });
 };
 
@@ -129,13 +145,20 @@ const googleAuth = async (req, res) => {
 
   let user = await User.findOne({ $or: [{ firebaseUid: firebaseUser.localId }, { email }] });
   if (!user) {
+    const fallbackName =
+      firebaseUser.displayName?.trim() || email.split('@')[0] || 'Google User';
     user = await User.create({
-      name: firebaseUser.displayName?.trim() || email.split('@')[0] || 'Google User',
+      name: fallbackName,
+      username: fallbackName,
       email,
       firebaseUid: firebaseUser.localId,
+      avatar: firebaseUser.photoUrl || '',
     });
   } else if (!user.firebaseUid) {
     user.firebaseUid = firebaseUser.localId;
+    if (!user.avatar && firebaseUser.photoUrl) {
+      user.avatar = firebaseUser.photoUrl;
+    }
     await user.save();
   } else if (user.firebaseUid !== firebaseUser.localId) {
     return res.status(409).json({ message: 'Email is linked to another Firebase account' });
@@ -146,35 +169,70 @@ const googleAuth = async (req, res) => {
   const stats = await getUserStats(user._id);
   res.json({
     token,
-    user: {
-      _id: user._id,
-      id: user._id.toString(),
-      name: user.name || '',
-      username: user.name || '',
-      email: user.email,
-      role: getUserRole(user),
-      createdAt: user.createdAt,
-      cardCount: stats.cardCount,
-      favoritesCount: stats.favoritesCount,
-    },
+    user: buildPublicUser(user, stats),
   });
 };
 
 const getProfile = async (req, res) => {
-  const { _id, name, email, createdAt } = req.user;
-  const stats = await getUserStats(_id);
+  const stats = await getUserStats(req.user._id);
 
   res.json({
-    user: {
-      _id,
-      name,
-      email,
-      role: getUserRole(req.user),
-      createdAt,
-      cardCount: stats.cardCount,
-      favoritesCount: stats.favoritesCount,
-    },
+    user: buildPublicUser(req.user, stats),
   });
 };
 
-module.exports = { register, login, googleAuth, getProfile };
+const updateProfile = async (req, res) => {
+  const { name, email, bio, avatar } = req.body;
+  const hasAvatarFile = Boolean(req.file?.path);
+
+  if (
+    !hasAvatarFile &&
+    name === undefined &&
+    email === undefined &&
+    bio === undefined &&
+    avatar === undefined
+  ) {
+    return res.status(400).json({ message: 'No data provided for update' });
+  }
+
+  if (email !== undefined) {
+    const normalizedEmail = email.trim().toLowerCase();
+    const currentEmail = (req.user.email || '').trim().toLowerCase();
+
+    if (normalizedEmail !== currentEmail) {
+      const existingUser = await findUserByEmailCaseInsensitive(normalizedEmail);
+      if (existingUser && String(existingUser._id) !== String(req.user._id)) {
+        return res.status(409).json({ message: 'Email in use' });
+      }
+    }
+    req.user.email = normalizedEmail;
+  }
+
+  if (name !== undefined) {
+    req.user.name = name;
+    req.user.username = name;
+  }
+
+  if (bio !== undefined) {
+    req.user.bio = bio;
+  }
+
+  if (hasAvatarFile) {
+    req.user.avatar = req.file.path;
+  } else if (avatar !== undefined) {
+    if (avatar.startsWith('data:image/') && isCloudinaryConfigured()) {
+      req.user.avatar = await uploadDataUriToCloudinary(avatar, 'avatars');
+    } else {
+      req.user.avatar = avatar;
+    }
+  }
+
+  await req.user.save();
+  const stats = await getUserStats(req.user._id);
+
+  res.json({
+    user: buildPublicUser(req.user, stats),
+  });
+};
+
+module.exports = { register, login, googleAuth, getProfile, updateProfile };

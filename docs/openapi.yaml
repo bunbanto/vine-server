@@ -79,6 +79,17 @@ components:
           type: string
           format: email
           example: user@example.com
+        role:
+          type: string
+          enum: [user, admin]
+          example: user
+        bio:
+          type: string
+          maxLength: 300
+          example: Barolo and Nebbiolo enthusiast.
+        avatar:
+          type: string
+          example: https://res.cloudinary.com/demo/image/upload/avatars/user.webp
         createdAt:
           type: string
           format: date-time
@@ -160,6 +171,27 @@ components:
           $ref: '#/components/schemas/UserPublic'
       required:
         - user
+
+    UpdateProfileRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 100
+          example: Yurii
+        email:
+          type: string
+          format: email
+          example: user@example.com
+        bio:
+          type: string
+          maxLength: 300
+          example: Wine lover from Lviv.
+        avatar:
+          type: string
+          description: HTTPS image URL, JPEG/PNG/WEBP base64 data URL, or empty string to remove avatar.
+          example: https://res.cloudinary.com/demo/image/upload/avatars/user.webp
 
     Owner:
       type: object
@@ -562,6 +594,91 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+    put:
+      tags: [Auth]
+      summary: Update current user profile
+      operationId: updateCurrentUserProfile
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateProfileRequest'
+          multipart/form-data:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/UpdateProfileRequest'
+                - type: object
+                  properties:
+                    avatar:
+                      type: string
+                      format: binary
+      responses:
+        '200':
+          description: Updated user profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProfileResponse'
+        '400':
+          description: Validation error or empty update payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Email already in use
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+    patch:
+      tags: [Auth]
+      summary: Partially update current user profile
+      operationId: patchCurrentUserProfile
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateProfileRequest'
+      responses:
+        '200':
+          description: Updated user profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProfileResponse'
+        '400':
+          description: Validation error or empty update payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Email already in use
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
   /cards:
     get:
       tags: [Cards]
@@ -666,6 +783,17 @@ paths:
           schema:
             type: string
             maxLength: 120
+        - name: mine
+          in: query
+          description: Filter cards created by the authenticated user.
+          schema:
+            type: boolean
+        - name: ownerId
+          in: query
+          description: Filter cards by owner user ID.
+          schema:
+            type: string
+            pattern: '^[a-fA-F0-9]{24}$'
       responses:
         '200':
           description: Cards list
@@ -713,6 +841,105 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '401':
           description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /cards/random:
+    get:
+      tags: [Cards]
+      summary: Get a random card matching optional filters
+      operationId: getRandomCard
+      security:
+        - {}
+        - bearerAuth: []
+      parameters:
+        - name: color
+          in: query
+          schema:
+            type: string
+            enum: [bianco, rosso, rosato, light, dark]
+        - name: type
+          in: query
+          schema:
+            type: string
+            enum:
+              [wine, beer, whiskey, brandy, gin, rum, liqueur, grappa, vodka, other]
+        - name: sweetness
+          in: query
+          schema:
+            type: string
+            enum: [secco, abboccato, amabile, dolce]
+        - name: country
+          in: query
+          schema:
+            type: string
+            minLength: 2
+            maxLength: 120
+        - name: minPrice
+          in: query
+          schema:
+            type: number
+            minimum: 0
+        - name: maxPrice
+          in: query
+          schema:
+            type: number
+            minimum: 0
+        - name: minRating
+          in: query
+          schema:
+            type: number
+            minimum: 0
+            maximum: 10
+        - name: winery
+          in: query
+          schema:
+            type: string
+            maxLength: 120
+        - name: region
+          in: query
+          schema:
+            type: string
+            maxLength: 120
+        - name: frizzante
+          in: query
+          schema:
+            type: boolean
+        - name: unfiltered
+          in: query
+          schema:
+            type: boolean
+        - name: search
+          in: query
+          schema:
+            type: string
+            maxLength: 120
+        - name: mine
+          in: query
+          schema:
+            type: boolean
+        - name: ownerId
+          in: query
+          schema:
+            type: string
+            pattern: '^[a-fA-F0-9]{24}$'
+        - name: excludeId
+          in: query
+          description: Exclude a specific card ID when more than one match exists.
+          schema:
+            type: string
+            pattern: '^[a-fA-F0-9]{24}$'
+      responses:
+        '200':
+          description: Random card details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Card'
+        '404':
+          description: No matching cards found
           content:
             application/json:
               schema:
